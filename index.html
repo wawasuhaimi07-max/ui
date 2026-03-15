@@ -1,0 +1,130 @@
+<script type="module">
+    import { FaceLandmarker, FilesetResolver } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.3";
+
+    const scenarios = [
+        { text: "Planting a tree 🌱", good: true, emoji: "🌳" },
+        { text: "Recycling bottles ♻️", good: true, emoji: "🧴" },
+        { text: "Turning off lights 💡", good: true, emoji: "🌙" },
+        { text: "Littering trash 🗑️", good: false, emoji: "🚮" },
+        { text: "Wasting water 🚿", good: false, emoji: "💧" },
+        { text: "Riding a bicycle 🚲", good: true, emoji: "🚲" },
+        { text: "Picking up litter", good: true, emoji: "🧤" },
+        { text: "Cutting too many trees", good: false, emoji: "🪓" },
+        { text: "Using reusable bags", good: true, emoji: "🛍️" },
+        { text: "Leaving the tap running", good: false, emoji: "🚰" }
+    ];
+
+    let currentIdx = 0;
+    let stars = 0;
+    let faceLandmarker;
+    let canAnswer = true;
+
+    async function setupAI() {
+        const filesetResolver = await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.3/wasm");
+        faceLandmarker = await FaceLandmarker.createFromOptions(filesetResolver, {
+            baseOptions: { 
+                modelAssetPath: `https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task`, 
+                delegate: "GPU" 
+            },
+            runningMode: "VIDEO"
+        });
+        startWebcam();
+    }
+
+    async function startWebcam() {
+        const constraints = { video: true };
+        const stream = await navigator.mediaDevices.getUserMedia(constraints);
+        const video = document.getElementById("webcam");
+        video.srcObject = stream;
+        video.addEventListener("loadeddata", predictWebcam);
+        updateCard();
+    }
+
+    function updateCard() {
+        if (currentIdx >= scenarios.length) {
+            showEndScreen();
+            return;
+        }
+        document.getElementById("emoji-display").innerText = scenarios[currentIdx].emoji;
+        document.getElementById("scenario-text").innerText = scenarios[currentIdx].text;
+        document.body.style.backgroundColor = "#e0f7fa"; // Reset color
+    }
+
+    async function predictWebcam() {
+        const video = document.getElementById("webcam");
+        
+        async function render() {
+            const results = faceLandmarker.detectForVideo(video, performance.now());
+            
+            if (results.faceLandmarks && results.faceLandmarks.length > 0) {
+                const landmarks = results.faceLandmarks[0];
+                
+                // Guna mata (titik 33 & 263) untuk kira senget
+                const leftEye = landmarks[33];
+                const rightEye = landmarks[263];
+                
+                // Beza ketinggian mata (Y-axis)
+                // Kerana video di-mirror, kita kena adjust logic ini
+                const tiltValue = leftEye.y - rightEye.y;
+
+                if (canAnswer) {
+                    // TILT KE KIRI (Mata kiri lebih tinggi dari mata kanan di skrin)
+                    if (tiltValue > 0.07) { 
+                        checkAnswer(true); 
+                    } 
+                    // TILT KE KANAN
+                    else if (tiltValue < -0.07) { 
+                        checkAnswer(false); 
+                    }
+                }
+            }
+            requestAnimationFrame(render);
+        }
+        render();
+    }
+
+    function checkAnswer(isYes) {
+        canAnswer = false;
+        const isGoodAction = scenarios[currentIdx].good;
+        const feedback = document.getElementById("feedback");
+        
+        // Jika user tilt LEFT (Yes) dan action itu GOOD, atau sebaliknya
+        if (isYes === isGoodAction) {
+            stars++;
+            document.getElementById("star-count").innerText = stars;
+            feedback.innerHTML = "🌟 SYABAS! 🌟<br>Hebat!";
+            feedback.style.color = "#2e7d32";
+            document.body.style.backgroundColor = "#c8e6c9"; // Hijau lembut
+        } else {
+            feedback.innerHTML = "Oops! 🌍<br>Cuba lagi!";
+            feedback.style.color = "#d32f2f";
+            document.body.style.backgroundColor = "#ffcdd2"; // Merah lembut
+        }
+
+        feedback.style.display = "block";
+        
+        setTimeout(() => {
+            feedback.style.display = "none";
+            currentIdx++;
+            updateCard();
+            canAnswer = true;
+        }, 2500);
+    }
+
+    function showEndScreen() {
+        document.getElementById("card").style.display = "none";
+        document.getElementById("end-screen").classList.remove("hidden");
+        document.getElementById("scenario-text").innerText = "Selesai!";
+    }
+
+    window.resetGame = () => {
+        currentIdx = 0;
+        stars = 0;
+        document.getElementById("star-count").innerText = "0";
+        document.getElementById("card").style.display = "block";
+        document.getElementById("end-screen").classList.add("hidden");
+        updateCard();
+    };
+
+    setupAI();
+</script>
